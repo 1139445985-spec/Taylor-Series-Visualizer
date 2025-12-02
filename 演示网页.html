@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>泰勒级数近似可视化工具（增强版）</title>
+    <!-- 引入 Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Plotly.js for scientific graphing -->
+    <script src='https://cdn.plot.ly/plotly-2.31.1.min.js'></script>
+    <!-- 引入 MathJax for professional formula rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        /* Custom styles for the visualization */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+        #plot {
+            min-height: 500px;
+        }
+        /* Style for the range slider */
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            border: 1px solid #0a5f44;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #10b981;
+            cursor: pointer;
+            margin-top: -8px; /* Offset the thumb to align on the track */
+        }
+        /* Formula container style */
+        .formula-container {
+            padding: 1rem;
+            background-color: #ecfdf5; /* Emerald 50 */
+            border-left: 4px solid #10b981; /* Emerald 500 */
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <div class="max-w-5xl mx-auto bg-white shadow-2xl rounded-xl p-6 md:p-10 border border-gray-100">
+
+        <!-- Header -->
+        <h1 class="text-3xl font-extrabold text-gray-800 mb-2 border-b pb-2">泰勒级数近似可视化工具（增强版）</h1>
+        <p class="text-lg text-gray-600 mb-6">
+            探索不同函数的高阶泰勒多项式近似。本工具在 \(a=0\) 处展开 (麦克劳林级数)。
+        </p>
+
+        <!-- Control Panel -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            
+            <!-- Function Selector (Simplified for browser compatibility, main formula shown below) -->
+            <div class="bg-blue-50 p-4 rounded-lg shadow-inner">
+                <label for="functionSelect" class="block text-base font-semibold text-blue-800 mb-2">
+                    选择函数 $f(x)$:
+                </label>
+                <select id="functionSelect" onchange="updatePlot()" 
+                        class="w-full p-2 border border-blue-300 rounded-md bg-white focus:ring-blue-500 focus:border-blue-500">
+                    <option value="exp">f(x) = e^x</option>
+                    <option value="sin">f(x) = sin(x)</option>
+                    <option value="geom">f(x) = 1/(1-x)</option>
+                </select>
+            </div>
+
+            <!-- Degree Slider -->
+            <div class="bg-emerald-50 p-4 rounded-lg shadow-inner col-span-2">
+                <label for="degreeSlider" class="block text-base font-semibold text-emerald-800 mb-2">
+                    选择多项式阶数 (n): <span id="degreeValue" class="text-xl font-bold text-emerald-600 ml-2">5</span>
+                </label>
+                <input type="range" id="degreeSlider" min="0" max="10" value="5" step="1"
+                       oninput="updateDegree(this.value)"
+                       class="w-full h-2 bg-emerald-200 rounded-lg appearance-none cursor-pointer range-lg">
+            </div>
+        </div>
+
+        <!-- Formula and Error Display -->
+        <div class="mb-8">
+            <h3 class="text-xl font-bold text-gray-700 mb-3">当前泰勒多项式 \(P_n(x)\) 公式：</h3>
+            <div id="formulaContainer" class="formula-container rounded-lg overflow-x-auto">
+                <!-- MathJax rendered formula and convergence info will be injected here -->
+            </div>
+        </div>
+        
+        <!-- Error Metrics -->
+        <div class="mb-8 p-4 bg-red-50 border-l-4 border-red-500 rounded-lg">
+            <h3 class="text-lg font-semibold text-red-700">近似误差分析 (在当前绘图区间内):</h3>
+            <p class="text-gray-700 mt-1">最大绝对误差 \(\max|f(x) - P_n(x)|\): 
+                <span id="maxError" class="font-bold text-xl text-red-600 ml-2">...</span>
+            </p>
+            <p class="text-xs text-gray-500 mt-1">* 误差反映了当前多项式在可见区间内与实际函数的最大偏离程度。</p>
+        </div>
+
+
+        <!-- Plotting Area -->
+        <div id="plot" class="rounded-lg shadow-lg bg-gray-50 border border-gray-200">
+            <!-- Plotly chart will be injected here -->
+        </div>
+
+        <!-- Project Notes -->
+        <div class="mt-8 pt-4 border-t border-gray-200 text-sm text-gray-500">
+            <p><strong>项目参考方向：</strong> 交互网页 / 数学可视化</p>
+            <p><strong>数学分析概念：</strong> 泰勒级数 (Taylor Series)，麦克劳林级数 (Maclaurin Series)，函数近似，收敛域。</p>
+        </div>
+    </div>
+
+    <script>
+        // --- Core Application Logic ---
+
+        const degreeSlider = document.getElementById('degreeSlider');
+        const degreeValueSpan = document.getElementById('degreeValue');
+        const functionSelect = document.getElementById('functionSelect');
+        const formulaContainer = document.getElementById('formulaContainer'); // Changed ID to container
+        const maxErrorSpan = document.getElementById('maxError');
+        const plotDiv = document.getElementById('plot');
+        
+        // Define the range for visualization
+        const NUM_POINTS = 200; 
+
+        // Function to calculate Factorial (k!)
+        function factorial(k) {
+            if (k === 0) return 1;
+            let result = 1;
+            for (let i = 1; i <= k; i++) {
+                result *= i;
+            }
+            return result;
+        }
+
+        // --- Functions Definitions ---
+        const functions = {
+            // 1. Exponential Function: f(x) = e^x
+            'exp': {
+                f: (x) => Math.exp(x),
+                taylor: (x, n) => {
+                    let sum = 0;
+                    for (let k = 0; k <= n; k++) {
+                        sum += (1 / factorial(k)) * Math.pow(x, k);
+                    }
+                    return sum;
+                },
+                formula: (n) => {
+                    let terms = [];
+                    for (let k = 0; k <= n; k++) {
+                        if (k === 0) {
+                            terms.push("1");
+                        } else if (k === 1) {
+                            terms.push("x");
+                        } else if (k > 1) {
+                            terms.push(`\\frac{x^${k}}{${k}!}`);
+                        }
+                    }
+                    // Use a simple O(x^{n+1}) remainder for robustness
+                    return `$$P_{${n}}(x) = \\sum_{k=0}^{${n}} \\frac{x^k}{k!} = ${terms.join(' + ')} + \\mathcal{O}(x^{${n+1}})$$`;
+                },
+                // FIXED: Use \(...\) for inline math in JS string
+                convergenceInfo: '收敛半径 \(\\rho = \\infty\) (全平面收敛)',
+                yRange: [-1, 25],
+                xRange: [-3, 3]
+            },
+
+            // 2. Sine Function: f(x) = sin(x)
+            'sin': {
+                f: (x) => Math.sin(x),
+                taylor: (x, n) => {
+                    let sum = 0;
+                    // Only odd terms contribute
+                    for (let k = 0; 2 * k + 1 <= n; k++) {
+                        const exponent = 2 * k + 1;
+                        const sign = k % 2 === 0 ? 1 : -1;
+                        sum += sign * (1 / factorial(exponent)) * Math.pow(x, exponent);
+                    }
+                    return sum;
+                },
+                formula: (n) => {
+                    let terms = [];
+                    let maxPower = 0;
+                    for (let k = 0; 2 * k + 1 <= n; k++) {
+                        const exponent = 2 * k + 1;
+                        maxPower = exponent;
+                        const sign = k % 2 === 0 ? '' : '-';
+                        
+                        let term = `\\frac{x^{${exponent}}}{${exponent}!}`;
+                        
+                        if (k === 0) {
+                            terms.push('x');
+                        } else {
+                            terms.push(`${sign}${term}`);
+                        }
+                    }
+                    const nextPower = maxPower + 2; // Next non-zero term power
+                    return `$$P_{${n}}(x) = ${terms.join(' ')} + \\mathcal{O}(x^{${nextPower}})$$`;
+                },
+                // FIXED: Use \(...\) for inline math in JS string
+                convergenceInfo: '收敛半径 \(\\rho = \\infty\) (全平面收敛)',
+                yRange: [-1.5, 1.5],
+                xRange: [-5, 5]
+            },
+
+            // 3. Geometric Series Function: f(x) = 1 / (1-x)
+            'geom': {
+                f: (x) => 1 / (1 - x),
+                taylor: (x, n) => {
+                    let sum = 0;
+                    for (let k = 0; k <= n; k++) {
+                        sum += Math.pow(x, k);
+                    }
+                    return sum;
+                },
+                formula: (n) => {
+                    let terms = [];
+                    for (let k = 0; k <= n; k++) {
+                        terms.push(k === 0 ? "1" : `x^${k}`);
+                    }
+                    // Note: No remainder term used, as it's often shown as infinite sum
+                    return `$$P_{${n}}(x) = \\sum_{k=0}^{${n}} x^k = ${terms.join(' + ')} + \\dots$$`;
+                },
+                // FIXED: Use \(...\) for inline math in JS string, and fixed the LaTeX logic
+                convergenceInfo: '收敛域 \(|x|<1\) (当 \(|x| \\ge 1\) 时发散)', 
+                yRange: [-5, 5],
+                xRange: [-1.5, 1.5]
+            }
+        };
+
+
+        // Generate data points for plotting
+        function generateData(funcName, n) {
+            const func = functions[funcName];
+            const X_MIN_CURRENT = func.xRange[0];
+            const X_MAX_CURRENT = func.xRange[1];
+
+            const x = [];
+            const y_f = []; // Actual function f(x)
+            const y_p = []; // Taylor polynomial P_n(x)
+            let maxAbsError = 0;
+
+            const step = (X_MAX_CURRENT - X_MIN_CURRENT) / NUM_POINTS;
+            for (let i = 0; i <= NUM_POINTS; i++) {
+                const currentX = X_MIN_CURRENT + i * step;
+                
+                // Skip points outside the convergence range for geom for better visualization
+                if (funcName === 'geom' && (currentX <= -1.0 || currentX >= 1.0)) {
+                    // Still calculate error, but don't push plot points if function value is too extreme
+                }
+
+                x.push(currentX);
+                const f_val = func.f(currentX);
+                const p_val = func.taylor(currentX, n);
+                
+                y_f.push(f_val);
+                y_p.push(p_val);
+
+                // Calculate maximum error only where f_val is finite
+                if (isFinite(f_val)) {
+                    const absError = Math.abs(f_val - p_val);
+                    if (absError < Infinity && absError > maxAbsError) {
+                         maxAbsError = absError;
+                    }
+                }
+            }
+
+            return { x, y_f, y_p, maxAbsError };
+        }
+
+        // Function to create or update the plot
+        function plotTaylorApproximation(funcName, n) {
+            const func = functions[funcName];
+            const data = generateData(funcName, n);
+
+            const traceF = {
+                x: data.x,
+                y: data.y_f,
+                mode: 'lines',
+                name: `实际函数 f(x)`,
+                line: { color: 'rgb(22, 163, 74)', width: 3 } // Emerald Green
+            };
+
+            const traceP = {
+                x: data.x,
+                y: data.y_p,
+                mode: 'lines',
+                name: `n=${n} 阶多项式 P${n}(x)`,
+                line: { color: 'rgb(59, 130, 246)', width: 3, dash: 'dot' } // Blue, dashed
+            };
+
+            const layout = {
+                title: `${funcName === 'geom' ? '函数 1/(1-x)' : funcName === 'sin' ? '函数 sin(x)' : '函数 e^x'} 的 n=${n} 阶泰勒近似 (中心 a=0)`,
+                xaxis: { 
+                    title: 'x 轴', 
+                    range: func.xRange 
+                },
+                yaxis: { 
+                    title: 'y 轴', 
+                    range: func.yRange 
+                },
+                margin: { t: 40, b: 40, l: 40, r: 40 },
+                hovermode: 'closest',
+                font: { family: 'Inter, sans-serif' },
+                // Use Plotly's built-in LaTeX support
+                updatemenus: [{
+                    x: 0,
+                    y: 1.15,
+                    yanchor: 'top',
+                    xanchor: 'left',
+                    showactive: false,
+                    type: 'buttons',
+                    buttons: [
+                        { method: 'relayout', args: ['xaxis.range', func.xRange], label: '重置缩放' }
+                    ]
+                }]
+            };
+
+            // 1. Update Plotly Chart
+            if (plotDiv.data) {
+                Plotly.react(plotDiv, [traceF, traceP], layout);
+            } else {
+                Plotly.newPlot(plotDiv, [traceF, traceP], layout, {responsive: true});
+            }
+
+            // 2. Update MathJax Formula Display - Now separates formula and text
+            const formulaString = func.formula(n);
+            const convergenceText = func.convergenceInfo ? `<p class="text-sm text-gray-600 mt-2">${func.convergenceInfo}</p>` : '';
+
+            formulaContainer.innerHTML = `
+                <div class="math-formula-content">${formulaString}</div>
+                ${convergenceText}
+            `;
+
+            // Manually typeset the math to ensure it renders immediately
+            if (window.MathJax) {
+                // Rerender all math in the container
+                MathJax.typeset([formulaContainer]); 
+                // We rely on simple text for the select options now, avoiding the unstable typeset call
+                // MathJax.typeset([functionSelect]); 
+            }
+
+            // 3. Update Error Display
+            maxErrorSpan.textContent = data.maxAbsError.toFixed(funcName === 'geom' ? 3 : 6); // More precision for convergence
+        }
+
+        // Event handler for the slider
+        function updateDegree(n) {
+            n = parseInt(n);
+            degreeValueSpan.textContent = n;
+            const funcName = functionSelect.value;
+            plotTaylorApproximation(funcName, n);
+        }
+
+        // Event handler for the function selector
+        function updatePlot() {
+            const n = parseInt(degreeSlider.value);
+            const funcName = functionSelect.value;
+            
+            // Adjust slider max based on function for meaningful visualization
+            if (funcName === 'geom') {
+                 degreeSlider.max = 20; // Allow higher degree for geom
+            } else {
+                 degreeSlider.max = 10;
+            }
+            
+            // Re-plot
+            plotTaylorApproximation(funcName, n);
+        }
+
+        // Initial setup on load
+        window.onload = function() {
+            // Set initial degree from slider value
+            const initialDegree = parseInt(degreeSlider.value);
+            degreeValueSpan.textContent = initialDegree;
+
+            // Generate and plot the initial data
+            updatePlot(); 
+        }
+    </script>
+</body>
+</html>
